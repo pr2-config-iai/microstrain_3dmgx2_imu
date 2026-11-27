@@ -554,9 +554,12 @@ namespace microstrain_3dmgx2_imu
       {
 
         imu.openPort(port.c_str());
-        // Without this the stamps were ~90 s behind after a self test: the
-        // time reference set in start() no longer matched the IMU's ticks
-        // (probably reset by the Gyro Bias Test). Not in ROS 1 1.5.13.
+        // The Gyro Bias Test's initGyros() zeroes the tick counter's wrap
+        // count. Once the 32-bit counter has wrapped since start()'s initTime
+        // (every ~218 s on the GX2), the stamps then jump back by a wrap and
+        // the time filter takes minutes to recover (measured ~90 s behind,
+        // stamps stalling). A fresh time reference avoids that. Not in ROS 1
+        // 1.5.13.
         imu.initTime(offset_);
         freq_diag_.clear();
 
