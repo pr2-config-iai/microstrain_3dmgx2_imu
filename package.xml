@@ -19,29 +19,21 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <build_depend>rclcpp</build_depend>
-  <build_depend>rclcpp_components</build_depend>
-  <build_depend>class_loader</build_depend>
-  <build_depend>log4cxx</build_depend>
-  <build_depend>rosidl_default_generators</build_depend>
-  <build_depend>sensor_msgs</build_depend>
-  <build_depend>self_test</build_depend>
-  <build_depend>diagnostic_updater</build_depend>
-  <build_depend>tf2</build_depend>
-  <build_depend>std_srvs</build_depend>
-  <build_depend>std_msgs</build_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <build_depend>boost</build_depend>
 
-  <exec_depend>rclcpp</exec_depend>
-  <exec_depend>rclcpp_components</exec_depend>
-  <exec_depend>class_loader</exec_depend>
-  <exec_depend>log4cxx</exec_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>self_test</depend>
+  <depend>diagnostic_updater</depend>
+  <depend>diagnostic_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>std_msgs</depend>
+  <depend>builtin_interfaces</depend>
+
   <exec_depend>rosidl_default_runtime</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>self_test</exec_depend>
-  <exec_depend>diagnostic_updater</exec_depend>
-  <exec_depend>tf2</exec_depend>
-  <exec_depend>std_srvs</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

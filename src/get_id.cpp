@@ -39,11 +39,7 @@
 #include <string>
 #include <boost/format.hpp>
 
-//#include "ros/console.h"
-#include "rclcpp/logging.hpp"
-#include "rclcpp/logger.hpp"
 #include "microstrain_3dmgx2_imu/3dmgx2.hpp"
-#include "log4cxx/logger.h"
 
 std::string getID(microstrain_3dmgx2_imu::IMU &imu)
 {

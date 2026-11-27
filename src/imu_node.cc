@@ -37,7 +37,6 @@
 #include <functional>
 #include <math.h>
 #include <iostream>
-#include <thread>
 
 #include <boost/format.hpp>
 
@@ -56,7 +55,7 @@
 #include "tf2/transform_datatypes.h"
 #include "tf2/LinearMath/Quaternion.h"
 #include "tf2/LinearMath/Matrix3x3.h"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "microstrain_3dmgx2_imu/srv/add_offset.hpp"
 
 #include "std_msgs/msg/bool.hpp"
@@ -78,9 +77,6 @@ namespace microstrain_3dmgx2_imu
     self_test::TestRunner self_test_;
     diagnostic_updater::Updater diagnostic_;
 
-    std::thread data_thread;
-    // ros::NodeHandle node_handle_;
-    // ros::NodeHandle private_node_handle_;
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_data_pub_;
     rclcpp::Service<microstrain_3dmgx2_imu::srv::AddOffset>::SharedPtr add_offset_serv_;
     rclcpp::Service<std_srvs::srv::Empty>::SharedPtr calibrate_serv_;
@@ -124,27 +120,19 @@ namespace microstrain_3dmgx2_imu
     desired_freq_(100),
     freq_diag_(diagnostic_updater::FrequencyStatusParam(&desired_freq_, &desired_freq_, 0.05))
     {
-      this->declare_parameter("autocalibrate");
-      this->declare_parameter("assume_calibrated");
-      this->declare_parameter("port");
-      this->declare_parameter("max_drift_rate");
-      this->declare_parameter("frame_id");
-      this->declare_parameter("time_offset");
-      this->declare_parameter("linear_acceleration_stdev");
-      this->declare_parameter("orientation_stdev");
-      this->declare_parameter("angular_velocity_stdev");
+      // Same parameters and defaults as ROS 1.
+      autocalibrate_ = this->declare_parameter("autocalibrate", true);
+      calibrated_ = this->declare_parameter("assume_calibrated", false);
+      port = this->declare_parameter("port", string("/dev/ttyUSB0"));
+      max_drift_rate_ = this->declare_parameter("max_drift_rate", 0.0002);
 
-      this->get_parameter_or("autocalibrate", autocalibrate_, true);
-      this->get_parameter_or("assume_calibrated", calibrated_, false);
-      this->get_parameter_or("port", port, string("/dev/ttyUSB0"));
-      this->get_parameter_or("max_drift_rate", max_drift_rate_, 0.0002);
-
-      imu_data_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("data", 100);
-      add_offset_serv_ = this->create_service<microstrain_3dmgx2_imu::srv::AddOffset>("add_offset",
+      // Same names as ROS 1: the topics and calibrate under "imu", add_offset private.
+      imu_data_pub_ = this->create_publisher<sensor_msgs::msg::Imu>("imu/data", 100);
+      add_offset_serv_ = this->create_service<microstrain_3dmgx2_imu::srv::AddOffset>("~/add_offset",
         std::bind(&ImuNode::addOffset, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
-      calibrate_serv_ = this->create_service<std_srvs::srv::Empty>("calibrate",
+      calibrate_serv_ = this->create_service<std_srvs::srv::Empty>("imu/calibrate",
         std::bind(&ImuNode::calibrate, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
-      is_calibrated_pub_ = this->create_publisher<std_msgs::msg::Bool>("is_calibrated", rclcpp::QoS(1).transient_local());
+      is_calibrated_pub_ = this->create_publisher<std_msgs::msg::Bool>("imu/is_calibrated", rclcpp::QoS(1).transient_local());
 
       publish_is_calibrated();
 
@@ -154,14 +142,14 @@ namespace microstrain_3dmgx2_imu
 
       bias_x_ = bias_y_ = bias_z_ = 0;
 
-      this->get_parameter_or("frame_id", frameid_, string("imu"));
+      frameid_ = this->declare_parameter("frame_id", string("imu"));
       reading.header.frame_id = frameid_;
 
-      this->get_parameter_or("time_offset", offset_, 0.0);
+      offset_ = this->declare_parameter("time_offset", 0.0);
 
-      this->get_parameter_or("linear_acceleration_stdev", linear_acceleration_stdev_, 0.098);
-      this->get_parameter_or("orientation_stdev", orientation_stdev_, 0.035);
-      this->get_parameter_or("angular_velocity_stdev", angular_velocity_stdev_, 0.012);
+      linear_acceleration_stdev_ = this->declare_parameter("linear_acceleration_stdev", 0.098);
+      orientation_stdev_ = this->declare_parameter("orientation_stdev", 0.035);
+      angular_velocity_stdev_ = this->declare_parameter("angular_velocity_stdev", 0.012);
 
       double angular_velocity_covariance = angular_velocity_stdev_ * angular_velocity_stdev_;
       double orientation_covariance = orientation_stdev_ * orientation_stdev_;
@@ -192,8 +180,6 @@ namespace microstrain_3dmgx2_imu
       diagnostic_.add( freq_diag_ );
       diagnostic_.add( "Calibration Status", this, &ImuNode::calibrationStatus );
       diagnostic_.add( "IMU Status", this, &ImuNode::deviceStatus );
-
-      data_thread = std::thread(&ImuNode::spin, this);
     }
 
     ~ImuNode()
@@ -375,21 +361,25 @@ namespace microstrain_3dmgx2_imu
       return(0);
     }
 
-    void spin()
+    // As in ROS 1, one thread reads the IMU and, between readings, runs the
+    // services, the self test (its service callback) and the diagnostics
+    // (the updater's timer).
+    void spin(rclcpp::Executor& executor)
     {
-      while (rclcpp::ok()) // Using ros::ok to avoid restarting the node during a shutdown.
+      while (rclcpp::ok()) // Using rclcpp::ok to avoid restarting the node during a shutdown.
       {
         if (start() == 0)
         {
           while(rclcpp::ok()) {
             if(publish_datum() < 0)
               break;
-            diagnostic_.force_update();
+            executor.spin_some();
           }
         } else {
           // No need for diagnostic here since a broadcast occurs in start
           // when there is an error.
           usleep(1000000);
+          executor.spin_some();
         }
       }
 
@@ -475,7 +465,7 @@ namespace microstrain_3dmgx2_imu
       
       data.orientation = tf2::toMsg(quat);
 
-      data.header.stamp = rclcpp::Time(time);
+      data.header.stamp = rclcpp::Time(static_cast<int64_t>(time), RCL_SYSTEM_TIME);
     }
 
 
@@ -684,7 +674,7 @@ namespace microstrain_3dmgx2_imu
         getData(reading);
         rclcpp::Time start_time = rclcpp::Time(reading.header.stamp);
 
-        while(rclcpp::Time(reading.header.stamp) - start_time < rclcpp::Duration(2.0)){
+        while(rclcpp::Time(reading.header.stamp) - start_time < rclcpp::Duration::from_seconds(2.0)){
           getData(reading);
           x_rate += reading.angular_velocity.x;
           y_rate += reading.angular_velocity.y;
@@ -718,5 +708,16 @@ namespace microstrain_3dmgx2_imu
   };
 }
 
-#include <rclcpp_components/register_node_macro.hpp>
-RCLCPP_COMPONENTS_REGISTER_NODE(microstrain_3dmgx2_imu::ImuNode)
+int
+main(int argc, char** argv)
+{
+  rclcpp::init(argc, argv);
+
+  auto node = std::make_shared<microstrain_3dmgx2_imu::ImuNode>(rclcpp::NodeOptions());
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node);
+  node->spin(executor);
+
+  rclcpp::shutdown();
+  return(0);
+}
